@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="manifest" href="./manifest.webmanifest">
+<title>untitled.txt</title>
+<style>
+  :root {
+    --ground: #DCE3E8;
+    --sheet:  #FCFDFD;
+    --ink:    #0F1820;
+    --dim:    #5C6E7B;
+    --rule:   #A7B8C4;
+    --accent: #14556F;
+    --flag:   #A8501F;
+    --mono: "JetBrains Mono", "Cascadia Mono", "Roboto Mono", "DejaVu Sans Mono",
+            ui-monospace, SFMono-Regular, Menlo, monospace;
+    /* The editor is machine-facing and the preview is human-facing, so they
+       are set in different faces on purpose. */
+    --serif: "Charter", "Bitstream Charter", "Source Serif 4", "Noto Serif",
+             Georgia, "Times New Roman", serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #0E141A;
+      --sheet:  #151D24;
+      --ink:    #DBE4EA;
+      --dim:    #7C8E9B;
+      --rule:   #2B3944;
+      --accent: #78BCD8;
+      --flag:   #DB8E5B;
+    }
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    height: 100%;
+    overscroll-behavior: none;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--mono);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+             env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+
+  /* ── Toolbar ─────────────────────────────────────────────────────────── */
+
+  .bar {
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+    flex-wrap: wrap;
+    background: var(--ground);
+    border-bottom: 1px solid var(--rule);
+    padding: 4px 6px;
+  }
+
+  .name {
+    flex: 1 1 8ch;
+    min-width: 8ch;
+    align-self: center;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--rule);
+    color: var(--ink);
+    font: inherit;
+    font-size: 15px;
+    padding: 6px 4px;
+    margin-right: 8px;
+  }
+  .name:focus { outline: none; border-bottom-color: var(--accent); }
+
+  .group { display: flex; gap: 2px; }
+  .group + .group {
+    margin-left: 8px;
+    padding-left: 8px;
+    border-left: 1px solid var(--rule);
+  }
+
+  .key {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    min-width: 52px;
+    min-height: 46px;
+    padding: 3px 6px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    color: var(--ink);
+    font-family: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .key .glyph { font-size: 20px; line-height: 1.1; }
+  .key .cap {
+    font-size: 9px;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--dim);
+  }
+  .key:hover:not(:disabled) { border-color: var(--rule); }
+  .key:active:not(:disabled) { background: var(--sheet); }
+  .key:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .key:disabled { opacity: 0.3; cursor: default; }
+  .key[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+  .key[aria-pressed="true"] .cap { color: var(--accent); }
+
+  /* ── Editing sheet ───────────────────────────────────────────────────── */
+
+  .sheet { flex: 1 1 auto; display: flex; min-height: 0; padding: 0; }
+
+  #editor {
+    flex: 1 1 auto;
+    width: 100%;
+    background: var(--sheet);
+    color: var(--ink);
+    border: 0;
+    resize: none;
+    font-family: var(--mono);
+    font-size: calc(16px * var(--scale-edit, 1));
+    line-height: 1.55;
+    tab-size: 2;
+    padding: 12px 14px;
+    white-space: pre-wrap;
+    overflow-y: auto;
+  }
+  #editor:focus { outline: none; }
+
+  /* ── Preview ─────────────────────────────────────────────────────────── */
+
+  .preview {
+    flex: 1 1 auto;
+    min-width: 0;
+    background: var(--sheet);
+    color: var(--ink);
+    font-family: var(--serif);
+    font-size: calc(17px * var(--scale-read, 1));
+    line-height: 1.65;
+    padding: 14px 18px 48px;
+    overflow-y: auto;
+    overflow-wrap: break-word;
+  }
+  .view-edit  .preview { display: none; }
+  .view-read  #editor  { display: none; }
+  .view-split .preview { border-left: 1px solid var(--rule); }
+
+  .preview h1, .preview h2, .preview h3,
+  .preview h4, .preview h5, .preview h6 {
+    line-height: 1.25;
+    margin: 1.4em 0 0.5em;
+    font-weight: 600;
+  }
+  .preview h1 { font-size: 1.65em; margin-top: 0.2em; }
+  .preview h2 { font-size: 1.35em; }
+  .preview h3 { font-size: 1.15em; }
+  .preview h4, .preview h5, .preview h6 { font-size: 1em; color: var(--dim); }
+  .preview p, .preview ul, .preview ol, .preview table, .preview pre { margin: 0.75em 0; }
+  .preview li { margin: 0.2em 0; }
+  .preview ul, .preview ol { padding-left: 1.5em; }
+  .preview a { color: var(--accent); }
+  .preview code {
+    font-family: var(--mono);
+    font-size: 0.86em;
+    background: var(--ground);
+    padding: 0.1em 0.32em;
+    border-radius: 2px;
+  }
+  .preview pre {
+    background: var(--ground);
+    padding: 10px 12px;
+    overflow-x: auto;
+    border-left: 2px solid var(--rule);
+  }
+  .preview pre code { background: none; padding: 0; font-size: 0.82em; }
+  .preview blockquote {
+    margin: 0.9em 0;
+    padding: 0.1em 0 0.1em 0.9em;
+    border-left: 2px solid var(--accent);
+    color: var(--dim);
+  }
+  .preview hr { border: 0; border-top: 1px solid var(--rule); margin: 1.8em 0; }
+  .preview table { border-collapse: collapse; font-size: 0.92em; }
+  .preview th, .preview td {
+    border: 1px solid var(--rule);
+    padding: 5px 9px;
+    text-align: left;
+  }
+  .preview th { background: var(--ground); font-weight: 600; }
+  .preview img, .preview svg { max-width: 100%; height: auto; }
+
+  /* ── Status strip ────────────────────────────────────────────────────── */
+
+  .strip {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    border-top: 1px solid var(--rule);
+    padding: 5px 10px;
+    font-size: 11px;
+    color: var(--dim);
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  #note { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
+  #zoom { flex: 0 0 auto; color: var(--accent); letter-spacing: 0.04em; }
+  #dirty { color: var(--flag); letter-spacing: 0.06em; }
+  #status { flex: 0 0 auto; }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body data-build="2026-08-19.1858">
+
+  <header class="bar">
+    <input id="doc-name" class="name" type="text" spellcheck="false"
+           autocapitalize="off" autocomplete="off" aria-label="File name">
+
+    <div class="group">
+      <button id="tb-open" class="key" type="button" aria-label="Open a file">
+        <span class="glyph" aria-hidden="true">&#x2912;</span><span class="cap">Open</span>
+      </button>
+      <button id="tb-save" class="key" type="button" aria-label="Save to downloads">
+        <span class="glyph" aria-hidden="true">&#x2913;</span><span class="cap">Save</span>
+      </button>
+    </div>
+
+    <div class="group">
+      <button id="tb-undo" class="key" type="button" aria-label="Undo">
+        <span class="glyph" aria-hidden="true">&#x21B6;</span><span class="cap">Undo</span>
+      </button>
+      <button id="tb-redo" class="key" type="button" aria-label="Redo">
+        <span class="glyph" aria-hidden="true">&#x21B7;</span><span class="cap">Redo</span>
+      </button>
+    </div>
+
+    <div class="group">
+      <button id="tb-zoom-out" class="key" type="button"
+              aria-label="Smaller text" title="Smaller text (Ctrl+Shift+minus)">
+        <span class="glyph" aria-hidden="true">&#x2212;</span><span class="cap">Smaller</span>
+      </button>
+      <button id="tb-zoom-in" class="key" type="button"
+              aria-label="Larger text" title="Larger text (Ctrl+Shift+plus)">
+        <span class="glyph" aria-hidden="true">&#x002B;</span><span class="cap">Larger</span>
+      </button>
+    </div>
+
+    <div class="group">
+      <button id="tb-wrap" class="key" type="button" aria-pressed="true" aria-label="Wrap long lines">
+        <span class="glyph" aria-hidden="true">&#x23CE;</span><span class="cap">Wrap</span>
+      </button>
+      <button id="tb-view" class="key" type="button" aria-pressed="false" aria-label="Switch between editing and reading">
+        <span class="glyph" aria-hidden="true">&#x25EB;</span><span class="cap" id="tb-view-cap">Edit</span>
+      </button>
+      <button id="tb-full" class="key" type="button" aria-pressed="false" aria-label="Full screen" title="Full screen (F11 or Ctrl+Shift+F)">
+        <span class="glyph" aria-hidden="true">&#x26F6;</span><span class="cap">Full</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="sheet">
+    <textarea id="editor" spellcheck="false" autocapitalize="off"
+              autocorrect="off" autocomplete="off" wrap="soft"
+              aria-label="Document text"></textarea>
+    <article id="preview" class="preview" aria-label="Rendered preview"></article>
+  </main>
+
+  <footer class="strip">
+    <span id="note"></span>
+    <span id="zoom"></span>
+    <span id="dirty"></span>
+    <span id="status"></span>
+  </footer>
+
+  <input id="file-input" type="file" hidden
+         accept=".txt,.md,.tsr,.ts,.js,.json,.css,.html,.svg,text/*">
+
+  <script>
+  (() => {
+  // .tsr-expanded/src/text.ts
+  var lineCount = (s) => s.split("\n").length;
+  var charCount = (s) => s.length;
+  var lineAt = (s, caret) => lineCount(s.slice(0, clamp(caret, s.length)));
+  var colAt = (s, caret) => {
+    const at = clamp(caret, s.length);
+    return at - (s.lastIndexOf("\n", at - 1) + 1) + 1;
+  };
+  var clamp = (n, hi) => n < 0 ? 0 : n > hi ? hi : n;
+
+  // .tsr-expanded/src/history.ts
+  var LIMIT = 200;
+  var fresh = (s) => ({ past: [], now: s, fut: [], stamp: 0 });
+  var canUndo = (h) => h.past.length > 0;
+  var canRedo = (h) => h.fut.length > 0;
+  var record = (h, s, at, gapMs) => s.text === h.now.text ? { past: h.past, now: s, fut: h.fut, stamp: h.stamp } : merges(h, s, at, gapMs) ? { past: h.past, now: s, fut: [], stamp: at } : { past: trim(h.past.concat([h.now])), now: s, fut: [], stamp: at };
+  var undo = (h) => h.past.length > 0 ? {
+    past: h.past.slice(0, h.past.length - 1),
+    now: h.past[h.past.length - 1],
+    fut: [h.now].concat(h.fut),
+    // Zero the stamp so the next keystroke opens its own entry rather than
+    // merging into the snapshot we just restored.
+    stamp: 0
+  } : h;
+  var redo = (h) => h.fut.length > 0 ? {
+    past: h.past.concat([h.now]),
+    now: h.fut[0],
+    fut: h.fut.slice(1),
+    stamp: 0
+  } : h;
+  var merges = (h, s, at, gapMs) => h.stamp > 0 && at - h.stamp < gapMs && lineCount(s.text) === lineCount(h.now.text);
+  var trim = (past) => past.length > LIMIT ? past.slice(past.length - LIMIT) : past;
+
+  // .tsr-expanded/src/doc.ts
+  var UNTITLED = "untitled.txt";
+  var blank = () => ({ name: UNTITLED, saved: "" });
+  var opened = (name, text) => ({ name, saved: text });
+  var markSaved = (d, text) => ({ name: d.name, saved: text });
+  var renamed = (d, name) => ({ name: trimName(name), saved: d.saved });
+  var isDirty = (d, current) => d.saved !== current;
+  var trimName = (name) => {
+    const flat = name.split("/").join("_").split("\\").join("_").trim();
+    return flat.length === 0 ? UNTITLED : flat;
+  };
+
+  // .tsr-expanded/src/zoom.ts
+  var STEPS = [0.7, 0.8, 0.9, 1, 1.15, 1.3, 1.5, 1.75, 2, 2.5];
+  var DEFAULT_STEP = 3;
+  var clampStep = (i) => i < 0 ? 0 : i >= STEPS.length ? STEPS.length - 1 : Math.round(i);
+  var stepUp = (i) => clampStep(i + 1);
+  var stepDown = (i) => clampStep(i - 1);
+  var scaleAt = (i) => i >= 0 && i < STEPS.length ? STEPS[i] : 1;
+  var percentAt = (i) => Math.round(scaleAt(i) * 100) + "%";
+  var atDefault = (i) => i === DEFAULT_STEP;
+  var encodeSteps = (editor, preview) => clampStep(editor) + "," + clampStep(preview);
+  var decodeStep = (s, slot) => {
+    const parts = s.split(",");
+    if (slot < 0 || slot >= parts.length) return DEFAULT_STEP;
+    const raw = parseInt(parts[slot], 10);
+    return Number.isNaN(raw) ? DEFAULT_STEP : clampStep(raw);
+  };
+  var EDITOR_SLOT = 0;
+  var PREVIEW_SLOT = 1;
+
+  // .tsr-expanded/src/ui.ts
+  var editOnly = { _tag: "EditOnly" };
+  var readOnly = { _tag: "ReadOnly" };
+  var split = { _tag: "Split" };
+  var isSplit = (e) => e._tag === "Split";
+  var matchView = (cases) => (e) => e._tag === "EditOnly" ? cases.EditOnly() : e._tag === "ReadOnly" ? cases.ReadOnly() : cases.Split();
+  var editorPane = { _tag: "EditorPane" };
+  var previewPane = { _tag: "PreviewPane" };
+  var isEditorPane = (e) => e._tag === "EditorPane";
+  var matchPane = (cases) => (e) => e._tag === "EditorPane" ? cases.EditorPane() : cases.PreviewPane();
+  var zoomTarget = (v, lastTouched) => matchView({
+    EditOnly: () => editorPane,
+    ReadOnly: () => previewPane,
+    Split: () => lastTouched
+  })(v);
+  var zoomLabel = (v, target, step2) => isSplit(v) ? paneName(target) + " " + percentAt(step2) : atDefault(step2) ? "" : percentAt(step2);
+  var paneName = (p) => matchPane({ EditorPane: () => "edit", PreviewPane: () => "read" })(p);
+  var nextView = (v, wide) => matchView({
+    EditOnly: () => readOnly,
+    ReadOnly: () => wide ? split : editOnly,
+    Split: () => editOnly
+  })(v);
+  var viewClass = (v) => matchView({
+    EditOnly: () => "view-edit",
+    ReadOnly: () => "view-read",
+    Split: () => "view-split"
+  })(v);
+  var viewLabel = (v) => matchView({ EditOnly: () => "Edit", ReadOnly: () => "Read", Split: () => "Split" })(v);
+  var showsPreview = (v) => matchView({ EditOnly: () => false, ReadOnly: () => true, Split: () => true })(v);
+  var save = { _tag: "Save" };
+  var undo2 = { _tag: "Undo" };
+  var redo2 = { _tag: "Redo" };
+  var full = { _tag: "Full" };
+  var zoomIn = { _tag: "ZoomIn" };
+  var zoomOut = { _tag: "ZoomOut" };
+  var zoomReset = { _tag: "ZoomReset" };
+  var nothing = { _tag: "Nothing" };
+  var isNothing = (e) => e._tag === "Nothing";
+  var matchCmd = (cases) => (e) => e._tag === "Save" ? cases.Save() : e._tag === "Undo" ? cases.Undo() : e._tag === "Redo" ? cases.Redo() : e._tag === "Full" ? cases.Full() : e._tag === "ZoomIn" ? cases.ZoomIn() : e._tag === "ZoomOut" ? cases.ZoomOut() : e._tag === "ZoomReset" ? cases.ZoomReset() : cases.Nothing();
+  var ZOOM_IN_KEYS = ["+", "=", ">", "."];
+  var ZOOM_OUT_KEYS = ["-", "_", "<", ","];
+  var ZOOM_RESET_KEYS = ["0", ")"];
+  var commandFor = (key, ctrl, shift) => {
+    const k = key.toLowerCase();
+    return k === "f11" ? full : !ctrl ? nothing : k === "s" ? save : k === "f" && shift ? full : shift && ZOOM_IN_KEYS.indexOf(k) >= 0 ? zoomIn : shift && ZOOM_OUT_KEYS.indexOf(k) >= 0 ? zoomOut : shift && ZOOM_RESET_KEYS.indexOf(k) >= 0 ? zoomReset : k === "y" ? redo2 : k === "z" && shift ? redo2 : k === "z" ? undo2 : nothing;
+  };
+  var SEP = "  \xB7  ";
+  var statusLine = (text, caret) => [
+    lineCount(text) + " ln",
+    charCount(text) + " ch",
+    "ln " + lineAt(text, caret) + " col " + colAt(text, caret)
+  ].join(SEP);
+  var dirtyLabel = (dirty) => dirty ? "unsaved" : "";
+  var titleFor = (name, dirty) => (dirty ? "\u2022 " : "") + name;
+  var capsLine = (c) => [
+    c.protocol,
+    mark("save", c.download && c.blobUrl),
+    mark("picker", c.filePicker),
+    mark("fullscreen", c.fullscreen),
+    mark("storage", c.storage)
+  ].join(SEP);
+  var mark = (label, present) => label + " " + (present ? "\u2713" : "\u2717");
+  var bootLine = (c, build) => build.length === 0 ? capsLine(c) : capsLine(c) + SEP + "build " + build;
+
+  // .tsr-expanded/src/mdblock.ts
+  var heading = (level, body) => ({ _tag: "Heading", level, body });
+  var para = (body) => ({ _tag: "Para", body });
+  var code = (lang, body) => ({ _tag: "Code", lang, body });
+  var quote = (kids) => ({ _tag: "Quote", kids });
+  var items = (ordered, start, loose, items2) => ({ _tag: "Items", ordered, start, loose, items: items2 });
+  var table = (head, align, rows) => ({ _tag: "Table", head, align, rows });
+  var rule = { _tag: "Rule" };
+  var rawBlock = (html) => ({ _tag: "RawBlock", html });
+  var isPara = (e) => e._tag === "Para";
+  var matchBlock = (cases) => (e) => e._tag === "Heading" ? cases.Heading(e.level, e.body) : e._tag === "Para" ? cases.Para(e.body) : e._tag === "Code" ? cases.Code(e.lang, e.body) : e._tag === "Quote" ? cases.Quote(e.kids) : e._tag === "Items" ? cases.Items(e.ordered, e.start, e.loose, e.items) : e._tag === "Table" ? cases.Table(e.head, e.align, e.rows) : e._tag === "Rule" ? cases.Rule() : cases.RawBlock(e.html);
+  var BLANK = /^[ \t]*$/;
+  var FENCE = /^ {0,3}(\x60{3,}|~{3,})[ \t]*(\S*)[ \t]*$/;
+  var HEADING = /^ {0,3}(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$/;
+  var HRULE = /^ {0,3}([-*_])([ \t]*\1){2,}[ \t]*$/;
+  var QUOTE = /^ {0,3}>[ \t]?/;
+  var MARKER = /^( {0,3})([-*+]|\d{1,9}[.)])([ \t]+)(.*)$/;
+  var HTMLTAG = /^ {0,3}<[A-Za-z!\/]/;
+  var SETEXT = /^ {0,3}(=|-+)[ \t]*$/;
+  var DELIM = /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+  var toLines = (src) => src.replace(/\r\n?/g, "\n").split("\n");
+  var opensBlock = (line) => BLANK.test(line) || FENCE.test(line) || HEADING.test(line) || HRULE.test(line) || QUOTE.test(line) || MARKER.test(line) || HTMLTAG.test(line);
+  var interruptsPara = (line) => {
+    const m = MARKER.exec(line);
+    return m === null ? true : !DIGIT.test(m[2]) || startOf(m[2]) === 1;
+  };
+  var endsPara = (line) => BLANK.test(line) || opensBlock(line) && interruptsPara(line);
+  var parseBlocks = (src) => scanFrom(toLines(src));
+  var scanFrom = (ls) => {
+    let out = [];
+    let i = 0;
+    while (i < ls.length) {
+      const s = blockAt(ls, i);
+      if (s.block !== null) out.push(s.block);
+      i = s.next > i ? s.next : i + 1;
+    }
+    return out;
+  };
+  var blockAt = (ls, i) => {
+    const line = ls[i];
+    if (BLANK.test(line)) return { block: null, next: i + 1 };
+    if (FENCE.test(line)) return fenceAt(ls, i);
+    if (HEADING.test(line)) return headingAt(line, i);
+    if (HRULE.test(line)) return { block: rule, next: i + 1 };
+    if (QUOTE.test(line)) return quoteAt(ls, i);
+    if (MARKER.test(line)) return itemsAt(ls, i);
+    if (isTableTop(ls, i)) return tableAt(ls, i);
+    if (isSetext(ls, i)) return setextAt(ls, i);
+    if (HTMLTAG.test(line)) return rawAt(ls, i);
+    return paraAt(ls, i);
+  };
+  var isSetext = (ls, i) => i + 1 < ls.length && SETEXT.test(ls[i + 1]) && !BLANK.test(ls[i]);
+  var setextAt = (ls, i) => {
+    const m = SETEXT.exec(ls[i + 1]);
+    const level = m !== null && m[1].charAt(0) === "=" ? 1 : 2;
+    return { block: heading(level, ls[i].trim()), next: i + 2 };
+  };
+  var headingAt = (line, i) => {
+    const m = HEADING.exec(line);
+    return m === null ? { block: null, next: i + 1 } : { block: heading(m[1].length, m[2]), next: i + 1 };
+  };
+  var fenceAt = (ls, i) => {
+    const m = FENCE.exec(ls[i]);
+    const lang = m === null ? "" : m[2];
+    const bar = m === null ? "`" : m[1].charAt(0);
+    let j = i + 1;
+    let body = [];
+    while (j < ls.length && !closesFence(ls[j], bar)) {
+      body.push(ls[j]);
+      j = j + 1;
+    }
+    return { block: code(lang, body.join("\n")), next: j + 1 };
+  };
+  var closesFence = (line, bar) => {
+    const m = FENCE.exec(line);
+    return m !== null && m[1].charAt(0) === bar;
+  };
+  var paraAt = (ls, i) => {
+    let j = i;
+    let body = [];
+    while (j < ls.length && (j === i || !endsPara(ls[j]))) {
+      body.push(ls[j].trim());
+      j = j + 1;
+    }
+    return { block: para(body.join("\n")), next: j };
+  };
+  var rawAt = (ls, i) => {
+    let j = i;
+    let body = [];
+    while (j < ls.length && !BLANK.test(ls[j])) {
+      body.push(ls[j]);
+      j = j + 1;
+    }
+    return { block: rawBlock(body.join("\n")), next: j };
+  };
+  var quoteAt = (ls, i) => {
+    let j = i;
+    let body = [];
+    while (j < ls.length && QUOTE.test(ls[j])) {
+      body.push(ls[j].replace(QUOTE, ""));
+      j = j + 1;
+    }
+    return { block: quote(scanFrom(body)), next: j };
+  };
+  var contentCol = (m) => m[1].length + m[2].length + m[3].length;
+  var itemsAt = (ls, i) => {
+    const first = MARKER.exec(ls[i]);
+    if (first === null) return { block: null, next: i + 1 };
+    const ordered = DIGIT.test(first[2]);
+    const indent = first[1].length;
+    let groups = [];
+    let cur = [first[4]];
+    let col = contentCol(first);
+    let j = i + 1;
+    let done = false;
+    let loose = false;
+    let gap = false;
+    while (j < ls.length && !done) {
+      const line = ls[j];
+      const m = MARKER.exec(line);
+      if (m !== null && m[1].length <= indent && !sameKind(first[2], m[2])) {
+        done = true;
+      } else if (m !== null && m[1].length <= indent) {
+        if (gap) loose = true;
+        gap = false;
+        groups.push(scanFrom(cur));
+        cur = [m[4]];
+        col = contentCol(m);
+        j = j + 1;
+      } else if (BLANK.test(line)) {
+        cur.push("");
+        gap = true;
+        j = j + 1;
+      } else if (leading(line) >= col) {
+        if (gap) loose = true;
+        gap = false;
+        cur.push(line.slice(col));
+        j = j + 1;
+      } else if (!gap && !endsPara(line)) {
+        cur.push(line.trim());
+        j = j + 1;
+      } else {
+        done = true;
+      }
+    }
+    groups.push(scanFrom(trimTail(cur)));
+    return { block: items(ordered, startOf(first[2]), loose, groups), next: j };
+  };
+  var DIGIT = /\d/;
+  var markerKind = (m) => DIGIT.test(m) ? m.charAt(m.length - 1) : m;
+  var sameKind = (a, b) => markerKind(a) === markerKind(b);
+  var leading = (line) => line.length - line.replace(/^[ \t]+/, "").length;
+  var startOf = (marker) => {
+    const n = parseInt(marker, 10);
+    return Number.isNaN(n) ? 1 : n;
+  };
+  var trimTail = (xs) => {
+    let end = xs.length;
+    while (end > 0 && BLANK.test(xs[end - 1])) end = end - 1;
+    return xs.slice(0, end);
+  };
+  var isTableTop = (ls, i) => ls[i].indexOf("|") >= 0 && i + 1 < ls.length && DELIM.test(ls[i + 1]) && ls[i + 1].indexOf("-") >= 0;
+  var cellsOf = (row) => row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+  var alignOf = (spec) => {
+    const s = spec.trim();
+    const l = s.charAt(0) === ":";
+    const r = s.charAt(s.length - 1) === ":";
+    return l && r ? "center" : r ? "right" : l ? "left" : "";
+  };
+  var tableAt = (ls, i) => {
+    const head = cellsOf(ls[i]);
+    const align = cellsOf(ls[i + 1]).map(alignOf);
+    let rows = [];
+    let j = i + 2;
+    while (j < ls.length && !BLANK.test(ls[j]) && ls[j].indexOf("|") >= 0) {
+      rows.push(cellsOf(ls[j]));
+      j = j + 1;
+    }
+    return { block: table(head, align, rows), next: j };
+  };
+
+  // .tsr-expanded/src/mdguard.ts
+  var codeSpan = (body) => ({ _tag: "CodeSpan", body });
+  var rawSpan = (body) => ({ _tag: "RawSpan", body });
+  var autoSpan = (body) => ({ _tag: "AutoSpan", body });
+  var literalSpan = (body) => ({ _tag: "LiteralSpan", body });
+  var matchSpan = (cases) => (e) => e._tag === "CodeSpan" ? cases.CodeSpan(e.body) : e._tag === "RawSpan" ? cases.RawSpan(e.body) : e._tag === "AutoSpan" ? cases.AutoSpan(e.body) : cases.LiteralSpan(e.body);
+  var _def_CodeSpan = codeSpan("");
+  var _def_RawSpan = rawSpan("");
+  var _def_AutoSpan = autoSpan("");
+  var _def_LiteralSpan = literalSpan("");
+  var GUARDED = /(\x60+)([\s\S]*?)\1|<https?:\/\/[^ >]+>|<!--[\s\S]*?-->|<\/?[A-Za-z][^<>]*>|\\[\\\x60*_{}\[\]()#+\-.!~|<>$]/g;
+  var NUL = "\0";
+  var TICK = "`";
+  var SLOT = /\u0000(\d+)\u0000/g;
+  var classify = (m) => m.charAt(0) === TICK ? codeSpan(m.replace(/^\x60+/, "").replace(/\x60+$/, "").trim()) : m.charAt(0) === "\\" ? literalSpan(m.slice(1)) : /^<https?:/.test(m) ? autoSpan(m.slice(1, m.length - 1)) : rawSpan(m);
+  var protect = (src) => {
+    let spans = [];
+    const text = src.replace(GUARDED, (m) => {
+      spans.push(classify(m));
+      return NUL + (spans.length - 1) + NUL;
+    });
+    return { text, spans };
+  };
+  var restore = (html, spans, render) => html.replace(SLOT, (whole, digits) => {
+    const i = Number(digits);
+    return i >= 0 && i < spans.length ? render(spans[i]) : whole;
+  });
+
+  // .tsr-expanded/src/mdinline.ts
+  var escapeHtml = (s) => s.split("&").join("&amp;").split("<").join("&lt;").split(">").join("&gt;");
+  var BARE_AMP = /&(?![A-Za-z#][A-Za-z0-9]*;)/g;
+  var escapeText = (s) => s.replace(BARE_AMP, "&amp;").split("<").join("&lt;").split(">").join("&gt;");
+  var escapeAttr = (s) => escapeHtml(s).split('"').join("&quot;");
+  var IMAGE = /!\[([^\]]*)\]\(\s*([^)\s]+)(?:\s+\x22([^\x22]*)\x22)?\s*\)/g;
+  var LINK = /\[([^\]]*)\]\(\s*([^)\s]+)(?:\s+\x22([^\x22]*)\x22)?\s*\)/g;
+  var STRONG = /\*\*(\S[\s\S]*?)\*\*/g;
+  var STRONGU = /(^|[\s(])__(\S[^_]*?)__([\s).,;:!?]|$)/g;
+  var EM = /\*(\S[^*]*?)\*/g;
+  var EMU = /(^|[\s(])_(\S[^_]*?)_([\s).,;:!?]|$)/g;
+  var STRIKE = /~~(\S[\s\S]*?)~~/g;
+  var unguard = (s) => matchSpan({
+    CodeSpan: (b) => "<code>" + escapeHtml(b) + "</code>",
+    RawSpan: (b) => b,
+    AutoSpan: (b) => '<a href="' + escapeAttr(b) + '">' + escapeHtml(b) + "</a>",
+    LiteralSpan: (b) => escapeHtml(b)
+  })(s);
+  var rewrite = (t) => t.replace(IMAGE, '<img src="$2" alt="$1">').replace(LINK, '<a href="$2">$1</a>').replace(STRONG, "<strong>$1</strong>").replace(STRONGU, "$1<strong>$2</strong>$3").replace(STRIKE, "<s>$1</s>").replace(EM, "<em>$1</em>").replace(EMU, "$1<em>$2</em>$3");
+  var inline = (src) => {
+    const g = protect(src);
+    return restore(rewrite(escapeText(g.text)), g.spans, unguard);
+  };
+
+  // .tsr-expanded/src/mdrender.ts
+  var renderBlocks = (bs) => bs.map(renderBlock).join("\n");
+  var renderBlock = (b) => matchBlock({
+    Heading: (n, body) => tag("h" + n, inline(body)),
+    Para: (body) => tag("p", inline(body)),
+    Code: (lang, s) => codeBlock(lang, s),
+    Quote: (kids) => tag("blockquote", "\n" + renderBlocks(kids) + "\n"),
+    Items: (o, s, l, xs) => listOf(o, s, l, xs),
+    Table: (h, a, rs) => tableOf(h, a, rs),
+    Rule: () => "<hr>",
+    RawBlock: (html) => html
+  })(b);
+  var renderMarkdown = (src) => renderBlocks(parseBlocks(src));
+  var tag = (name, body) => "<" + name + ">" + body + "</" + name + ">";
+  var codeBlock = (lang, body) => lang.length === 0 ? "<pre><code>" + escapeHtml(body) + "</code></pre>" : '<pre><code class="language-' + escapeHtml(lang) + '">' + escapeHtml(body) + "</code></pre>";
+  var listOf = (ordered, start, loose, xs) => {
+    const body = xs.map((bs) => itemOf(loose, bs)).join("\n");
+    return ordered ? "<ol" + (start === 1 ? "" : ' start="' + start + '"') + ">\n" + body + "\n</ol>" : "<ul>\n" + body + "\n</ul>";
+  };
+  var itemOf = (loose, bs) => loose ? tag("li", "\n" + renderBlocks(bs) + "\n") : bs.length === 1 ? tag("li", soleText(bs[0])) : tag("li", "\n" + bs.map(tightly).join("\n") + "\n");
+  var tightly = (b) => isPara(b) ? soleText(b) : renderBlock(b);
+  var soleText = (b) => matchBlock({
+    Heading: (n, body) => inline(body),
+    Para: (body) => inline(body),
+    Code: (lang, s) => codeBlock(lang, s),
+    Quote: (kids) => renderBlocks(kids),
+    Items: (o, s, l, xs) => listOf(o, s, l, xs),
+    Table: (h, a, rs) => tableOf(h, a, rs),
+    Rule: () => "<hr>",
+    RawBlock: (html) => html
+  })(b);
+  var cellOf = (name, align, body) => align.length === 0 ? tag(name, inline(body)) : "<" + name + ' style="text-align:' + align + '">' + inline(body) + "</" + name + ">";
+  var alignFor = (align, i) => i >= 0 && i < align.length ? align[i] : "";
+  var rowOf = (name, cells, align) => tag("tr", cells.map((c, i) => cellOf(name, alignFor(align, i), c)).join(""));
+  var tableOf = (head, align, rows) => "<table>\n<thead>\n" + rowOf("th", head, align) + "\n</thead>\n<tbody>\n" + rows.map((r) => rowOf("td", r, align)).join("\n") + "\n</tbody>\n</table>";
+
+  // .tsr-expanded/src/platform.ts
+  var probe = () => ({
+    protocol: location.protocol,
+    download: "download" in document.createElement("a"),
+    blobUrl: "createObjectURL" in URL,
+    filePicker: "showSaveFilePicker" in window,
+    fullscreen: document.documentElement.requestFullscreen !== void 0,
+    storage: canStore()
+  });
+  var canStore = () => {
+    try {
+      localStorage.setItem(PROBE_KEY, "1");
+      localStorage.removeItem(PROBE_KEY);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  };
+  var PROBE_KEY = "tsr-edit:probe";
+  var readSetting = (key) => {
+    try {
+      const v = localStorage.getItem(key);
+      return v === null ? "" : v;
+    } catch (e) {
+      return "";
+    }
+  };
+  var writeSetting = (key, value) => {
+    try {
+      localStorage.setItem(key, value);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  };
+  var saveText = (name, text) => {
+    const url = objectUrl(text);
+    if (url === "") return false;
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1e4);
+    return true;
+  };
+  var objectUrl = (text) => {
+    try {
+      return URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    } catch (e) {
+      return "";
+    }
+  };
+  var readFile = (f, then) => {
+    const r = new FileReader();
+    r.onload = () => then(f.name, String(r.result));
+    r.readAsText(f, "utf-8");
+  };
+  var isFullscreen = () => (document.fullscreenElement ?? null) !== null;
+  var toggleFullscreen = () => {
+    const root = document.documentElement;
+    if (root.requestFullscreen === void 0) return void 0;
+    const p = isFullscreen() ? document.exitFullscreen() : root.requestFullscreen();
+    p.catch(() => void 0);
+  };
+
+  // .tsr-expanded/src/main.ts
+  var hist = fresh({ text: "", caret: 0 });
+  var doc = blank();
+  var wrapOn = true;
+  var view = editOnly;
+  var zoomEdit = DEFAULT_STEP;
+  var zoomRead = DEFAULT_STEP;
+  var lastPane = editorPane;
+  var ZOOM_KEY = "tsr-edit:zoom";
+  var SPLIT_MIN = 700;
+  var GAP_MS = 700;
+  var byId = (id) => document.getElementById(id);
+  var area = () => byId("editor");
+  var picker = () => byId("file-input");
+  var setText = (id, t) => {
+    byId(id).textContent = t;
+  };
+  var setVal = (id, v) => {
+    byId(id).value = v;
+  };
+  var disable = (id, off) => {
+    byId(id).disabled = off;
+  };
+  var press = (id, yes) => byId(id).setAttribute("aria-pressed", yes ? "true" : "false");
+  var on = (id, f) => byId(id).addEventListener("click", f);
+  var note = (m) => setText("note", m);
+  var buildStamp = () => {
+    const s = document.body.getAttribute("data-build");
+    return s === null ? "" : s;
+  };
+  var snap = () => ({ text: area().value, caret: area().selectionStart });
+  var show = (s) => {
+    area().value = s.text;
+    area().selectionStart = s.caret;
+    area().selectionEnd = s.caret;
+  };
+  var refresh = () => {
+    const s = snap();
+    const dirty = isDirty(doc, s.text);
+    setText("status", statusLine(s.text, s.caret));
+    setText("dirty", dirtyLabel(dirty));
+    document.title = titleFor(doc.name, dirty);
+    disable("tb-undo", !canUndo(hist));
+    disable("tb-redo", !canRedo(hist));
+  };
+  var onEdit = () => {
+    hist = record(hist, snap(), Date.now(), GAP_MS);
+    refresh();
+    if (showsPreview(view)) drawPreview();
+  };
+  var currentTarget = () => zoomTarget(view, lastPane);
+  var currentStep = () => isEditorPane(currentTarget()) ? zoomEdit : zoomRead;
+  var setStep = (n) => {
+    if (isEditorPane(currentTarget())) zoomEdit = n;
+    else zoomRead = n;
+  };
+  var paneEl = () => isEditorPane(currentTarget()) ? area() : byId("preview");
+  var scrollFraction = (el) => {
+    const room = el.scrollHeight - el.clientHeight;
+    return room > 0 ? el.scrollTop / room : 0;
+  };
+  var restoreFraction = (el, f) => {
+    const room = el.scrollHeight - el.clientHeight;
+    el.scrollTop = room > 0 ? f * room : 0;
+  };
+  var rezoom = (next) => {
+    const el = paneEl();
+    const f = scrollFraction(el);
+    setStep(next);
+    applyZoom();
+    restoreFraction(el, f);
+    remember();
+  };
+  var applyZoom = () => {
+    document.documentElement.style.setProperty("--scale-edit", String(scaleAt(zoomEdit)));
+    document.documentElement.style.setProperty("--scale-read", String(scaleAt(zoomRead)));
+    setText("zoom", zoomLabel(view, currentTarget(), currentStep()));
+  };
+  var remember = () => {
+    if (writeSetting(ZOOM_KEY, encodeSteps(zoomEdit, zoomRead))) return void 0;
+    note("text size will not be remembered \u2014 this browser blocks storage here");
+  };
+  var recall = () => {
+    const saved = readSetting(ZOOM_KEY);
+    if (saved.length === 0) return void 0;
+    zoomEdit = decodeStep(saved, EDITOR_SLOT);
+    zoomRead = decodeStep(saved, PREVIEW_SLOT);
+  };
+  var doZoomIn = () => rezoom(stepUp(currentStep()));
+  var doZoomOut = () => rezoom(stepDown(currentStep()));
+  var doZoomReset = () => rezoom(DEFAULT_STEP);
+  var touchedEditor = () => {
+    lastPane = editorPane;
+    applyZoom();
+  };
+  var touchedPreview = () => {
+    lastPane = previewPane;
+    applyZoom();
+  };
+  var drawPreview = () => {
+    byId("preview").innerHTML = renderMarkdown(snap().text);
+  };
+  var doView = () => {
+    view = nextView(view, window.innerWidth >= SPLIT_MIN);
+    applyView();
+  };
+  var applyView = () => {
+    document.body.className = viewClass(view);
+    setText("tb-view-cap", viewLabel(view));
+    press("tb-view", showsPreview(view));
+    if (showsPreview(view)) drawPreview();
+    applyZoom();
+  };
+  var step = (next) => {
+    hist = next;
+    show(hist.now);
+    refresh();
+  };
+  var doUndo = () => step(undo(hist));
+  var doRedo = () => step(redo(hist));
+  var doSave = () => {
+    const text = snap().text;
+    if (!saveText(doc.name, text)) {
+      note("save unavailable here \u2014 this browser blocked the download");
+      return void 0;
+    }
+    doc = markSaved(doc, text);
+    note("download requested: " + doc.name);
+    refresh();
+  };
+  var doOpen = () => picker().click();
+  var onPick = () => {
+    const files = picker().files;
+    if (files === null || files.length === 0) return void 0;
+    readFile(files[0], load);
+    picker().value = "";
+  };
+  var load = (name, text) => {
+    doc = opened(name, text);
+    hist = fresh({ text, caret: 0 });
+    show(hist.now);
+    setVal("doc-name", name);
+    note("opened " + name);
+    refresh();
+    if (showsPreview(view)) drawPreview();
+  };
+  var onRename = () => {
+    doc = renamed(doc, byId("doc-name").value);
+    refresh();
+  };
+  var doWrap = () => {
+    wrapOn = !wrapOn;
+    applyWrap();
+    note(wrapOn ? "lines wrap" : "lines run long");
+  };
+  var applyWrap = () => {
+    area().setAttribute("wrap", wrapOn ? "soft" : "off");
+    area().style.whiteSpace = wrapOn ? "pre-wrap" : "pre";
+    area().style.overflowX = wrapOn ? "hidden" : "auto";
+    press("tb-wrap", wrapOn);
+  };
+  var onKey = (e) => {
+    const cmd = commandFor(e.key, e.ctrlKey || e.metaKey, e.shiftKey);
+    if (isNothing(cmd)) return void 0;
+    e.preventDefault();
+    run(cmd);
+  };
+  var run = (c) => matchCmd({
+    Save: () => doSave(),
+    Undo: () => doUndo(),
+    Redo: () => doRedo(),
+    Full: () => toggleFullscreen(),
+    ZoomIn: () => doZoomIn(),
+    ZoomOut: () => doZoomOut(),
+    ZoomReset: () => doZoomReset(),
+    Nothing: () => void 0
+  })(c);
+  var onLeave = (e) => {
+    if (!isDirty(doc, snap().text)) return void 0;
+    e.preventDefault();
+    e.returnValue = "";
+  };
+  var wire = () => {
+    on("tb-open", doOpen);
+    on("tb-save", doSave);
+    on("tb-undo", doUndo);
+    on("tb-redo", doRedo);
+    on("tb-wrap", doWrap);
+    on("tb-view", doView);
+    on("tb-zoom-out", doZoomOut);
+    on("tb-zoom-in", doZoomIn);
+    on("tb-full", toggleFullscreen);
+    picker().addEventListener("change", onPick);
+    area().addEventListener("input", onEdit);
+    area().addEventListener("click", refresh);
+    area().addEventListener("keyup", refresh);
+    area().addEventListener("pointerdown", touchedEditor);
+    area().addEventListener("focus", touchedEditor);
+    byId("preview").addEventListener("pointerdown", touchedPreview);
+    byId("doc-name").addEventListener("input", onRename);
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("fullscreenchange", () => press("tb-full", isFullscreen()));
+    window.addEventListener("beforeunload", onLeave);
+  };
+  var boot = () => {
+    wire();
+    setVal("doc-name", doc.name);
+    applyWrap();
+    recall();
+    applyView();
+    applyZoom();
+    note(bootLine(probe(), buildStamp()));
+    refresh();
+  };
+  boot();
+})();
+
+  </script>
+
+  <script>
+  // Only present when served over https from the Pages copy; the single-file
+  // build has no worker to register and skips this silently.
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    });
+  }
+  </script>
+</body>
+</html>

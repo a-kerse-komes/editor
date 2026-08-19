@@ -19,7 +19,7 @@
  * stale icon cannot outlive a rebuild.
  */
 
-const BUILD = '2026-08-19.1858';
+const BUILD = '2026-08-19.1924';
 const CACHE = 'tsr-edit-' + BUILD;
 
 const ASSETS = [

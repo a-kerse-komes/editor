@@ -224,13 +224,16 @@
   }
 </style>
 </head>
-<body data-build="2026-08-19.1858">
+<body data-build="2026-08-19.1924">
 
   <header class="bar">
     <input id="doc-name" class="name" type="text" spellcheck="false"
            autocapitalize="off" autocomplete="off" aria-label="File name">
 
     <div class="group">
+      <button id="tb-new" class="key" type="button" aria-label="Start a blank document">
+        <span class="glyph" aria-hidden="true">&#x25FB;</span><span class="cap">New</span>
+      </button>
       <button id="tb-open" class="key" type="button" aria-label="Open a file">
         <span class="glyph" aria-hidden="true">&#x2912;</span><span class="cap">Open</span>
       </button>
@@ -335,6 +338,26 @@
     const flat = name.split("/").join("_").split("\\").join("_").trim();
     return flat.length === 0 ? UNTITLED : flat;
   };
+  var DOC_VERSION = 1;
+  var encodeDoc = (name, text, saved, caret) => JSON.stringify({ v: DOC_VERSION, name, text, saved, caret });
+  var decodeDoc = (s) => {
+    try {
+      const o = JSON.parse(s);
+      if (o === null || typeof o !== "object") return null;
+      if (asNumber(o.v, 0) !== DOC_VERSION) return null;
+      const text = asString(o.text, "");
+      return {
+        name: trimName(asString(o.name, UNTITLED)),
+        text,
+        saved: asString(o.saved, text),
+        caret: asNumber(o.caret, 0)
+      };
+    } catch (e) {
+      return null;
+    }
+  };
+  var asString = (v, fallback) => typeof v === "string" ? v : fallback;
+  var asNumber = (v, fallback) => typeof v === "number" ? v : fallback;
 
   // .tsr-expanded/src/zoom.ts
   var STEPS = [0.7, 0.8, 0.9, 1, 1.15, 1.3, 1.5, 1.75, 2, 2.5];
@@ -393,7 +416,7 @@
   var zoomReset = { _tag: "ZoomReset" };
   var nothing = { _tag: "Nothing" };
   var isNothing = (e) => e._tag === "Nothing";
-  var matchCmd = (cases) => (e) => e._tag === "Save" ? cases.Save() : e._tag === "Undo" ? cases.Undo() : e._tag === "Redo" ? cases.Redo() : e._tag === "Full" ? cases.Full() : e._tag === "ZoomIn" ? cases.ZoomIn() : e._tag === "ZoomOut" ? cases.ZoomOut() : e._tag === "ZoomReset" ? cases.ZoomReset() : cases.Nothing();
+  var matchCmd = (cases) => (e) => e._tag === "Save" ? cases.Save() : e._tag === "Undo" ? cases.Undo() : e._tag === "Redo" ? cases.Redo() : e._tag === "Full" ? cases.Full() : e._tag === "Fresh" ? cases.Fresh() : e._tag === "ZoomIn" ? cases.ZoomIn() : e._tag === "ZoomOut" ? cases.ZoomOut() : e._tag === "ZoomReset" ? cases.ZoomReset() : cases.Nothing();
   var ZOOM_IN_KEYS = ["+", "=", ">", "."];
   var ZOOM_OUT_KEYS = ["-", "_", "<", ","];
   var ZOOM_RESET_KEYS = ["0", ")"];
@@ -418,6 +441,7 @@
   ].join(SEP);
   var mark = (label, present) => label + " " + (present ? "\u2713" : "\u2717");
   var bootLine = (c, build) => build.length === 0 ? capsLine(c) : capsLine(c) + SEP + "build " + build;
+  var startupLine = (restored, c, build) => restored.length === 0 ? bootLine(c, build) : "restored " + restored + SEP + bootLine(c, build);
 
   // .tsr-expanded/src/mdblock.ts
   var heading = (level, body) => ({ _tag: "Heading", level, body });
@@ -765,6 +789,10 @@
   var zoomRead = DEFAULT_STEP;
   var lastPane = editorPane;
   var ZOOM_KEY = "tsr-edit:zoom";
+  var DOC_KEY = "tsr-edit:doc";
+  var STORE_MS = 800;
+  var storeTimer = 0;
+  var warnedStorage = false;
   var SPLIT_MIN = 700;
   var GAP_MS = 700;
   var byId = (id) => document.getElementById(id);
@@ -804,6 +832,45 @@
   var onEdit = () => {
     hist = record(hist, snap(), Date.now(), GAP_MS);
     refresh();
+    scheduleStore();
+    if (showsPreview(view)) drawPreview();
+  };
+  var scheduleStore = () => {
+    clearTimeout(storeTimer);
+    storeTimer = setTimeout(storeNow, STORE_MS);
+  };
+  var storeNow = () => {
+    const s = snap();
+    if (writeSetting(DOC_KEY, encodeDoc(doc.name, s.text, doc.saved, s.caret))) return void 0;
+    if (warnedStorage) return void 0;
+    warnedStorage = true;
+    note("this document will not survive closing \u2014 storage is full or blocked");
+  };
+  var onHide = () => {
+    if (!document.hidden) return void 0;
+    clearTimeout(storeTimer);
+    storeNow();
+  };
+  var restore2 = () => {
+    const s = decodeDoc(readSetting(DOC_KEY));
+    if (s === null) return "";
+    doc = { name: s.name, saved: s.saved };
+    hist = fresh({ text: s.text, caret: s.caret });
+    show(hist.now);
+    setVal("doc-name", s.name);
+    return s.name;
+  };
+  var doNew = () => {
+    const s = snap();
+    if (isDirty(doc, s.text) && !confirm("Discard unsaved changes to " + doc.name + "?"))
+      return void 0;
+    hist = record(hist, { text: "", caret: 0 }, Date.now(), 0);
+    doc = blank();
+    show(hist.now);
+    setVal("doc-name", UNTITLED);
+    note("new document \u2014 undo restores the text of " + s.text.length + " characters");
+    refresh();
+    scheduleStore();
     if (showsPreview(view)) drawPreview();
   };
   var currentTarget = () => zoomTarget(view, lastPane);
@@ -873,6 +940,8 @@
     hist = next;
     show(hist.now);
     refresh();
+    scheduleStore();
+    if (showsPreview(view)) drawPreview();
   };
   var doUndo = () => step(undo(hist));
   var doRedo = () => step(redo(hist));
@@ -885,6 +954,7 @@
     doc = markSaved(doc, text);
     note("download requested: " + doc.name);
     refresh();
+    scheduleStore();
   };
   var doOpen = () => picker().click();
   var onPick = () => {
@@ -900,11 +970,13 @@
     setVal("doc-name", name);
     note("opened " + name);
     refresh();
+    scheduleStore();
     if (showsPreview(view)) drawPreview();
   };
   var onRename = () => {
     doc = renamed(doc, byId("doc-name").value);
     refresh();
+    scheduleStore();
   };
   var doWrap = () => {
     wrapOn = !wrapOn;
@@ -928,6 +1000,7 @@
     Undo: () => doUndo(),
     Redo: () => doRedo(),
     Full: () => toggleFullscreen(),
+    Fresh: () => doNew(),
     ZoomIn: () => doZoomIn(),
     ZoomOut: () => doZoomOut(),
     ZoomReset: () => doZoomReset(),
@@ -939,6 +1012,7 @@
     e.returnValue = "";
   };
   var wire = () => {
+    on("tb-new", doNew);
     on("tb-open", doOpen);
     on("tb-save", doSave);
     on("tb-undo", doUndo);
@@ -959,15 +1033,17 @@
     document.addEventListener("keydown", onKey);
     document.addEventListener("fullscreenchange", () => press("tb-full", isFullscreen()));
     window.addEventListener("beforeunload", onLeave);
+    document.addEventListener("visibilitychange", onHide);
   };
   var boot = () => {
     wire();
     setVal("doc-name", doc.name);
     applyWrap();
     recall();
+    const restored = restore2();
     applyView();
     applyZoom();
-    note(bootLine(probe(), buildStamp()));
+    note(startupLine(restored, probe(), buildStamp()));
     refresh();
   };
   boot();
